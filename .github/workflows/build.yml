@@ -30,3 +30,19 @@ jobs:
         with:
           name: GameTranslator-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Build Debug APK
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Show key errors
+        if: always()
+        run: |
+          grep -nE "FAILURE:|What went wrong:|Caused by:|Execution failed for task|Could not resolve|Unresolved reference|^.*:[0-9]+:[0-9]+: (e:|error:)" build.log | tail -n 40 || true
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-build-log
+          path: build.log
