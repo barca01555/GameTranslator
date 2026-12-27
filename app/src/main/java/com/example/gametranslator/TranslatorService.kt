@@ -34,6 +34,7 @@ class TranslatorService : Service() {
     private var barContainer: LinearLayout? = null
     private var controlsRow: LinearLayout? = null
     private var toolsChip: Button? = null
+    private var lockButton: Button? = null
     private var barParams: WindowManager.LayoutParams? = null
     private var subtitleText: TextView? = null
     private var toggleButton: Button? = null
@@ -42,12 +43,12 @@ class TranslatorService : Service() {
     private var isLocked = false
     private var translator: Translator? = null
 
-    private var alphaLevel = 0.78f
-    private var textSizeSp = 16f
-    private var barWidthPx = 820
+    private var alphaLevel = 0.65f
+    private var textSizeSp = 15f
+    private var barWidthPx = 680
     private var screenWidthPx = 1080
-    private var posX = 24
-    private var posY = 260
+    private var posX = 40
+    private var posY = 220
 
     private val prefs by lazy {
         getSharedPreferences("overlay_prefs", Context.MODE_PRIVATE)
@@ -100,12 +101,12 @@ class TranslatorService : Service() {
     }
 
     private fun loadPrefs() {
-        alphaLevel = prefs.getFloat("alpha", 0.78f).coerceIn(0.20f, 1.0f)
-        textSizeSp = prefs.getFloat("text_size", 16f).coerceIn(12f, 28f)
-        val defaultWidth = (screenWidthPx * 0.85f).toInt().coerceAtLeast(360)
+        alphaLevel = prefs.getFloat("alpha", 0.65f).coerceIn(0.20f, 1.0f)
+        textSizeSp = prefs.getFloat("text_size", 15f).coerceIn(11f, 26f)
+        val defaultWidth = (screenWidthPx * 0.65f).toInt().coerceAtLeast(360)
         barWidthPx = prefs.getInt("bar_width", defaultWidth).coerceIn(320, screenWidthPx)
-        posX = prefs.getInt("pos_x", 24).coerceIn(0, (screenWidthPx - 200).coerceAtLeast(0))
-        posY = prefs.getInt("pos_y", 260).coerceAtLeast(0)
+        posX = prefs.getInt("pos_x", 40).coerceIn(0, (screenWidthPx - 200).coerceAtLeast(0))
+        posY = prefs.getInt("pos_y", 220).coerceAtLeast(0)
     }
 
     private fun savePrefs() {
@@ -153,12 +154,12 @@ class TranslatorService : Service() {
     }
 
     private fun buildBarBackground(): GradientDrawable {
-        val alphaInt = (alphaLevel * 255).toInt().coerceIn(40, 255)
-        val colorWithAlpha = Color.argb(alphaInt, 14, 17, 23)
+        val alphaInt = (alphaLevel * 255).toInt().coerceIn(35, 255)
+        val colorWithAlpha = Color.argb(alphaInt, 12, 15, 20)
         return GradientDrawable().apply {
             setColor(colorWithAlpha)
-            cornerRadius = 28f
-            setStroke(2, Color.argb((alphaInt * 0.6f).toInt(), 255, 255, 255))
+            cornerRadius = 24f
+            setStroke(1, Color.argb((alphaInt * 0.5f).toInt(), 255, 255, 255))
         }
     }
 
@@ -171,8 +172,8 @@ class TranslatorService : Service() {
 
         container.background = buildBarBackground()
         subtitleText?.textSize = textSizeSp
-        val padV = (textSizeSp * 0.85f).toInt().coerceIn(10, 28)
-        container.setPadding(22, padV, 22, padV)
+        val padV = (textSizeSp * 0.7f).toInt().coerceIn(8, 22)
+        container.setPadding(18, padV, 18, padV)
 
         params.width = barWidthPx
         params.x = posX
@@ -204,23 +205,26 @@ class TranslatorService : Service() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = buildBarBackground()
-            setPadding(22, 14, 22, 14)
+            setPadding(18, 10, 18, 10)
         }
 
         fun tinyBtn(label: String, onClick: () -> Unit) = Button(this).apply {
             text = label
-            textSize = 10f
+            textSize = 9.5f
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#33FFFFFF"))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#44FFFFFF"))
+                cornerRadius = 12f
+            }
             minimumWidth = 0
             minWidth = 0
             minimumHeight = 0
             minHeight = 0
-            setPadding(12, 6, 12, 6)
+            setPadding(10, 5, 10, 5)
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = 6 }
+            ).apply { marginEnd = 5 }
             layoutParams = lp
             setOnClickListener {
                 scheduleAutoHideControls()
@@ -294,44 +298,40 @@ class TranslatorService : Service() {
         dragHandle.setOnTouchListener(handleDragListener)
 
         val alphaBtn = tinyBtn("شفافية") {
-            alphaLevel = if (alphaLevel <= 0.30f) 0.90f else (alphaLevel - 0.20f).coerceAtLeast(0.25f)
+            alphaLevel = if (alphaLevel <= 0.25f) 0.85f else (alphaLevel - 0.15f).coerceAtLeast(0.20f)
             applyBarStyle()
             savePrefs()
         }
 
         val sizeDownBtn = tinyBtn("A-") {
-            textSizeSp = (textSizeSp - 2f).coerceAtLeast(12f)
+            textSizeSp = (textSizeSp - 1.5f).coerceAtLeast(11f)
             applyBarStyle()
             savePrefs()
         }
 
         val sizeUpBtn = tinyBtn("A+") {
-            textSizeSp = (textSizeSp + 2f).coerceAtLeast(12f).coerceAtMost(28f)
+            textSizeSp = (textSizeSp + 1.5f).coerceAtMost(26f)
             applyBarStyle()
             savePrefs()
         }
 
         val widthDownBtn = tinyBtn("W-") {
-            barWidthPx = (barWidthPx - 90).coerceAtLeast(320)
+            barWidthPx = (barWidthPx - 80).coerceAtLeast(320)
             applyBarStyle()
             savePrefs()
         }
 
         val widthUpBtn = tinyBtn("W+") {
-            barWidthPx = (barWidthPx + 90).coerceAtMost(screenWidthPx)
+            barWidthPx = (barWidthPx + 80).coerceAtMost(screenWidthPx)
             applyBarStyle()
             savePrefs()
         }
 
-        lateinit var lockBtn: Button
-        lockBtn = tinyBtn("قفل") {
+        val lockBtn = tinyBtn("قفل") {
             isLocked = !isLocked
-            lockBtn.text = if (isLocked) "فتح" else "قفل"
             updateBarTouchFlags()
-            if (!isLocked) {
-                setControlsVisible(true)
-            }
         }
+        lockButton = lockBtn
 
         val hideBtn = tinyBtn("إخفاء") {
             setBarVisibility(false)
@@ -355,7 +355,7 @@ class TranslatorService : Service() {
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 8 }
+            ).apply { topMargin = 6 }
             layoutParams = lp
         }
 
@@ -367,6 +367,7 @@ class TranslatorService : Service() {
         subtitleText = textView
         windowManager.addView(root, params)
 
+        // زر عائم صغير وشبه شفاف لإظهار/إخفاء الشريط أو فك القفل
         val toggleParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -375,14 +376,32 @@ class TranslatorService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = 20
-            y = 140
+            x = 16
+            y = 120
         }
 
         val toggleBtn = Button(this).apply {
             text = "إخفاء"
-            textSize = 11f
-            setOnClickListener { setBarVisibility(!isBarVisible) }
+            textSize = 9.5f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(140, 20, 24, 30))
+                cornerRadius = 18f
+                setStroke(1, Color.argb(120, 255, 255, 255))
+            }
+            minimumWidth = 0
+            minWidth = 0
+            minimumHeight = 0
+            minHeight = 0
+            setPadding(16, 8, 16, 8)
+            setOnClickListener {
+                if (isLocked) {
+                    isLocked = false
+                    updateBarTouchFlags()
+                } else {
+                    setBarVisibility(!isBarVisible)
+                }
+            }
         }
         toggleButton = toggleBtn
         windowManager.addView(toggleBtn, toggleParams)
@@ -391,6 +410,13 @@ class TranslatorService : Service() {
     private fun updateBarTouchFlags() {
         val container = barContainer ?: return
         val params = barParams ?: return
+        lockButton?.text = if (isLocked) "فتح" else "قفل"
+        toggleButton?.text = when {
+            isLocked -> "فتح"
+            isBarVisible -> "إخفاء"
+            else -> "إظهار"
+        }
+
         params.flags = if (isLocked) {
             controlsRow?.visibility = View.GONE
             toolsChip?.visibility = View.GONE
@@ -403,6 +429,9 @@ class TranslatorService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         }
         windowManager.updateViewLayout(container, params)
+        if (!isLocked) {
+            setControlsVisible(true)
+        }
     }
 
     private fun setBarVisibility(visible: Boolean) {
