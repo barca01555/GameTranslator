@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -29,13 +30,23 @@ class TranslatorService : Service() {
 
     private lateinit var windowManager: WindowManager
     private var barContainer: LinearLayout? = null
+    private var barParams: WindowManager.LayoutParams? = null
     private var subtitleText: TextView? = null
     private var toggleButton: Button? = null
-    private var lockButton: Button? = null
 
     private var isBarVisible = true
     private var isLocked = false
     private var translator: Translator? = null
+
+    // إعدادات قابلة للتعديل والحفظ
+    private var alphaLevel = 0.78f   // 0.25f خفيف جداً - 1.0f غامق
+    private var textSizeSp = 16f     // 12f صغير - 26f كبير
+    private var posX = 24
+    private var posY = 260
+
+    private val prefs by lazy {
+        getSharedPreferences("overlay_prefs", Context.MODE_PRIVATE)
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private var lastDemoIndex = 0
@@ -58,11 +69,28 @@ class TranslatorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        loadPrefs()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         startForegroundNotification()
         setupTranslator()
         createOverlayViews()
         handler.post(autoLoop)
+    }
+
+    private fun loadPrefs() {
+        alphaLevel = prefs.getFloat("alpha", 0.78f).coerceIn(0.20f, 1.0f)
+        textSizeSp = prefs.getFloat("text_size", 16f).coerceIn(12f, 28f)
+        posX = prefs.getInt("pos_x", 24)
+        posY = prefs.getInt("pos_y", 260)
+    }
+
+    private fun savePrefs() {
+        prefs.edit()
+            .putFloat("alpha", alphaLevel)
+            .putFloat("text_size", textSizeSp)
+            .putInt("pos_x", posX)
+            .putInt("pos_y", posY)
+            .apply()
     }
 
     private fun setupTranslator() {
@@ -86,6 +114,28 @@ class TranslatorService : Service() {
             }
     }
 
+    private fun buildBarBackground(): GradientDrawable {
+        val alphaInt = (alphaLevel * 255).toInt().coerceIn(40, 255)
+        val colorWithAlpha = Color.argb(alphaInt, 14, 17, 23)
+        return GradientDrawable().apply {
+            setColor(colorWithAlpha)
+            cornerRadius = 28f
+            setStroke(2, Color.argb((alphaInt * 0.6f).toInt(), 255, 255, 255))
+        }
+    }
+
+    private fun applyBarStyle() {
+        val container = barContainer ?: return
+        val params = barParams ?: return
+        container.background = buildBarBackground()
+        subtitleText?.textSize = textSizeSp
+        val padV = (textSizeSp * 0.85f).toInt().coerceIn(10, 28)
+        container.setPadding(22, padV, 22, padV)
+        params.x = posX
+        params.y = posY
+        windowManager.updateViewLayout(container, params)
+    }
+
     private fun createOverlayViews() {
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -94,86 +144,140 @@ class TranslatorService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-        // 1) شريط الترجمة القابل للسحب والإخفاء والقفل
-        val barParams = WindowManager.LayoutParams(
+        val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = 140
+            gravity = Gravity.TOP or Gravity.START
+            x = posX
+            y = posY
+        }
+        barParams = params
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = buildBarBackground()
+            setPadding(22, 14, 22, 14)
         }
 
-        val bg = GradientDrawable().apply {
-            setColor(Color.parseColor("#CC0E1117"))
-            cornerRadius = 24f
-        }
-
-        val container = LinearLayout(this).apply {
+        // صف التحكم العلوي: شفافية، حجم، قفل، إخفاء
+        val controlsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = bg
-            setPadding(24, 18, 24, 18)
             gravity = Gravity.CENTER_VERTICAL
         }
+
+        fun tinyBtn(label: String, onClick: () -> Unit) = Button(this).apply {
+            text = label
+            textSize = 10f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.parseColor("#33FFFFFF"))
+            minimumWidth = 0
+            minWidth = 0
+            minimumHeight = 0
+            minHeight = 0
+            setPadding(14, 6, 14, 6)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = 8 }
+            layoutParams = lp
+            setOnClickListener { onClick() }
+        }
+
+        val alphaBtn = tinyBtn("شفافية") {
+            alphaLevel = if (alphaLevel <= 0.30f) 0.90f else (alphaLevel - 0.20f).coerceAtLeast(0.25f)
+            applyBarStyle()
+            savePrefs()
+        }
+
+        val sizeDownBtn = tinyBtn("A-") {
+            textSizeSp = (textSizeSp - 2f).coerceAtLeast(12f)
+            applyBarStyle()
+            savePrefs()
+        }
+
+        val sizeUpBtn = tinyBtn("A+") {
+            textSizeSp = (textSizeSp + 2f).coerceAtLeast(12f).coerceAtMost(28f)
+            applyBarStyle()
+            savePrefs()
+        }
+
+        lateinit var lockBtn: Button
+        lockBtn = tinyBtn("قفل") {
+            isLocked = !isLocked
+            lockBtn.text = if (isLocked) "فتح" else "قفل"
+            updateBarTouchFlags()
+        }
+
+        val hideBtn = tinyBtn("إخفاء") {
+            setBarVisibility(false)
+        }
+
+        controlsRow.addView(alphaBtn)
+        controlsRow.addView(sizeDownBtn)
+        controlsRow.addView(sizeUpBtn)
+        controlsRow.addView(lockBtn)
+        controlsRow.addView(hideBtn)
 
         val textView = TextView(this).apply {
             text = "جاري تجهيز قاموس الترجمة..."
             setTextColor(Color.WHITE)
-            textSize = 16f
+            textSize = textSizeSp
             textDirection = View.TEXT_DIRECTION_RTL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 8 }
+            layoutParams = lp
         }
 
-        val lockBtn = Button(this).apply {
-            text = "قفل"
-            textSize = 12f
-            setOnClickListener {
-                isLocked = !isLocked
-                text = if (isLocked) "فتح" else "قفل"
-                updateBarTouchFlags(barParams)
-            }
-        }
-
-        val hideBtn = Button(this).apply {
-            text = "إخفاء"
-            textSize = 12f
-            setOnClickListener {
-                setBarVisibility(false)
-            }
-        }
-
+        // سحب حر في أي اتجاه (X و Y)
+        var startX = 0f
         var startY = 0f
+        var origX = 0
         var origY = 0
-        container.setOnTouchListener { _, event ->
-            if (isLocked) return@setOnTouchListener false
+
+        val dragListener = View.OnTouchListener { _, event ->
+            if (isLocked) return@OnTouchListener false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    startX = event.rawX
                     startY = event.rawY
-                    origY = barParams.y
+                    origX = params.x
+                    origY = params.y
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val deltaY = (startY - event.rawY).toInt()
-                    barParams.y = (origY + deltaY).coerceAtLeast(0)
-                    windowManager.updateViewLayout(container, barParams)
+                    val dx = (event.rawX - startX).toInt()
+                    val dy = (event.rawY - startY).toInt()
+                    params.x = (origX + dx).coerceAtLeast(0)
+                    params.y = (origY + dy).coerceAtLeast(0)
+                    posX = params.x
+                    posY = params.y
+                    windowManager.updateViewLayout(root, params)
                     true
+                }
+                MotionEvent.ACTION_UP -> {
+                    savePrefs()
+                    false
                 }
                 else -> false
             }
         }
+        root.setOnTouchListener(dragListener)
+        controlsRow.setOnTouchListener(dragListener)
 
-        container.addView(textView)
-        container.addView(lockBtn)
-        container.addView(hideBtn)
+        root.addView(controlsRow)
+        root.addView(textView)
 
-        barContainer = container
+        barContainer = root
         subtitleText = textView
-        lockButton = lockBtn
-        windowManager.addView(container, barParams)
+        windowManager.addView(root, params)
 
-        // 2) زر صغير عائم لإظهار/إخفاء الشريط في أي وقت
+        // زر عائم صغير لإظهار/إخفاء الشريط في أي وقت
         val toggleParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -182,24 +286,22 @@ class TranslatorService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = 24
-            y = 180
+            x = 20
+            y = 140
         }
 
         val toggleBtn = Button(this).apply {
-            text = "الترجمة"
-            textSize = 12f
-            setOnClickListener {
-                setBarVisibility(!isBarVisible)
-            }
+            text = "إخفاء"
+            textSize = 11f
+            setOnClickListener { setBarVisibility(!isBarVisible) }
         }
-
         toggleButton = toggleBtn
         windowManager.addView(toggleBtn, toggleParams)
     }
 
-    private fun updateBarTouchFlags(params: WindowManager.LayoutParams) {
+    private fun updateBarTouchFlags() {
         val container = barContainer ?: return
+        val params = barParams ?: return
         params.flags = if (isLocked) {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
